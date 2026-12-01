@@ -155,7 +155,9 @@
 (setopt truncate-lines t)
 
 ;; search engine eww
-(setopt eww-search-prefix "https://ya.ru/search/?text=")
+(setopt eww-search-prefix "https://duckduckgo.com/?q=")
+(setq url-user-agent
+      "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0")
 
 ;; ispell multiple config
 (with-eval-after-load "ispell"
