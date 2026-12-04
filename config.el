@@ -737,8 +737,8 @@
   ;; текста в промпте, а не на стриме ответа.
   (setq eca-chat-stream-flush-interval 0.5
         eca-chat-fontify-debounce-interval nil
-        eca-chat-tool-call-fontify-markdown nil
-        eca-chat-expandable-block-fontify-max-length 4000
+        ;; eca-chat-tool-call-fontify-markdown nil
+        ;; eca-chat-expandable-block-fontify-max-length 4000
         eca-chat-tool-call-prepare-update-interval 25)
   ;; eca-chat-mode наследует gfm-mode -> text-mode, а в text-mode-hook ниже
   ;; включён flyspell. На потоковом выводе это даёт в эхо-области
