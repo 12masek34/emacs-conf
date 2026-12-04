@@ -170,6 +170,9 @@
 ;; sql formatter
 (setq sqlformat-command 'pgformatter)
 
+;;authinfo
+(setq auth-sources '("~/.authinfo.gpg"))
+
 ;; Mail
 (add-to-list 'load-path "/usr/local/share/emacs/site-lisp/mu4e")
 (after! mu4e
@@ -188,68 +191,6 @@
         user-mail-address "martys.dmitriy@krasnoe-beloe.ru"
         user-full-name "Дмитрий Мартысь")
   (run-at-time "0 sec" 300 (lambda () (mu4e-update-mail-and-index t))))
-
-;;telega
-(use-package! telega
-  :after telega
-  :init
-  (advice-add 'telega :after (lambda (&rest _) (delete-other-windows)))
-  :custom
-  (telega-cache-dir (expand-file-name "~/Downloads/telega_cache"))
-  :config
-  (setq telega-translate-to-language-by-default "ru")
-  (telega-notifications-mode 1)
-  (add-hook 'telega-ready-hook
-            (lambda ()
-              (setq telega-root-show-avatars t
-                    telega-user-show-avatars t
-                    telega-chat-show-avatars t
-                    telega-root-auto-fill-mode t
-                    telega-chat-show-deleted-messages-for 'all
-                    telega-completing-read-function 'completing-read
-                    telega-emoji-use-images nil
-                    telega-chat-input-markups '("markdown2" nil)
-                    telega-animation-play-inline t
-                    telega-proxy-status-mode t)
-              (telega-root--update)))
-  (add-hook 'telega-ready-hook #'telega-mode-line-mode)
-  :bind
-  (:map telega-chat-button-map
-        ("h" . nil)
-        ("<tab>" . telega-chat-button-toggle-view)
-        ("SPC" . nil))
-  )
-
-;; gpt
-(use-package! gptel
-  :config
-  (with-eval-after-load 'gptel
-    (setq gptel-directives
-          (mapcar
-           (lambda (entry)
-             (cons (car entry)
-                   (concat (cdr entry)
-                           "\n\nОтвечай всегда на Русском языке.")))
-           gptel-directives)))
-  (setopt gptel-backend
-         (gptel-make-openai "OpenRouter"
-           :host "openrouter.ai"
-           :endpoint "/api/v1/chat/completions"
-           :stream t
-           :key (lambda () (getenv "OPENROUTER_API_KEY"))
-           :models '(
-                     x-ai/grok-code-fast-1
-                     x-ai/grok-4-fast
-                     minimax/minimax-m2.5
-                     minimax/minimax-m2.7
-                     google/gemini-3.1-flash-lite-preview
-                     openai/gpt-4o-mini
-                     qwen/qwen3-coder-next
-                     ~deepseek/deepseek-flash-latest
-                     z-ai/glm-4.7-flash
-                     )))
-  :custom
-  (gptel-model 'openai/gpt-4o-mini))
 
 ;; restclient
 (after! restclient
@@ -773,12 +714,109 @@
 (use-package! eca
   :config
   (setq eca-chat-window-side nil)
+  ;; Отрисовка для меня — только индикатор прогресса, читаю ответ уже
+  ;; готовым. Поэтому все ручки, влияющие на частоту промежуточного
+  ;; рендера/фонтификации, сдвинуты в сторону «реже и дешевле»:
+  ;; - stream-flush-interval: текст копится и рисуется 2 раза в секунду
+  ;;   вместо 20 (по умолчанию 0.05);
+  ;; - fontify-debounce-interval nil: промежуточных font-lock-ensure по
+  ;;   всему ходу нет, видимую область красит jit-lock, итоговый проход
+  ;;   выполняется на завершении ответа;
+  ;; - tool-call-fontify-markdown nil и expandable-block-fontify-max-length
+  ;;   4000: тела tool call и длинные блоки (в т.ч. вывод сабагента) не
+  ;;   фонтируются как markdown вовсе — на длинном тексте это главный
+  ;;   источник зависаний;
+  ;; - tool-call-prepare-update-interval 25: обновления аргументов tool
+  ;;   call рисуются раз в 25 событий, а не раз в 5.
+  ;;
+  ;; НЕ трогаем `eca-chat-fontify-prompt': разделитель перед инпутом — это
+  ;; `eca-chat-prompt-separator' ("\n---"), вставленный первым символом области
+  ;; промпта, а при nil фонтификация обрезается ровно по её границе
+  ;; (`eca-chat--fontification-history-end'), и вместо горизонтальной линии
+  ;; остаются три дефиса. Экономия от этой ручки всё равно только на наборе
+  ;; текста в промпте, а не на стриме ответа.
+  (setq eca-chat-stream-flush-interval 0.5
+        eca-chat-fontify-debounce-interval nil
+        eca-chat-tool-call-fontify-markdown nil
+        eca-chat-expandable-block-fontify-max-length 4000
+        eca-chat-tool-call-prepare-update-interval 25)
+  ;; eca-chat-mode наследует gfm-mode -> text-mode, а в text-mode-hook ниже
+  ;; включён flyspell. На потоковом выводе это даёт в эхо-области
+  ;; "Spellcheck interrupted" и "-> <слово>: word not found" (flyspell-lazy
+  ;; запускает flyspell-region на каждое изменение буфера) и заметно
+  ;; тормозит стрим. В чатах проверка орфографии не нужна.
+  (add-hook 'eca-chat-mode-hook
+            (lambda ()
+              (when (bound-and-true-p flyspell-mode)
+                (flyspell-mode -1))))
   (map! :map eca-chat-mode-map
         :n "<tab>" #'eca-chat-toggle-expandable-block)
   :init
   (advice-add 'eca-create-session :filter-args
               (lambda (args)
                 (list (append (car args) (list "/home/user/src"))))))
+
+;;telega
+(use-package! telega
+  :after telega
+  :init
+  (advice-add 'telega :after (lambda (&rest _) (delete-other-windows)))
+  :custom
+  (telega-cache-dir (expand-file-name "~/Downloads/telega_cache"))
+  :config
+  (setq telega-translate-to-language-by-default "ru")
+  (telega-notifications-mode 1)
+  (add-hook 'telega-ready-hook
+            (lambda ()
+              (setq telega-root-show-avatars t
+                    telega-user-show-avatars t
+                    telega-chat-show-avatars t
+                    telega-root-auto-fill-mode t
+                    telega-chat-show-deleted-messages-for 'all
+                    telega-completing-read-function 'completing-read
+                    telega-emoji-use-images nil
+                    telega-chat-input-markups '("markdown2" nil)
+                    telega-animation-play-inline t
+                    telega-proxy-status-mode t)
+              (telega-root--update)))
+  (add-hook 'telega-ready-hook #'telega-mode-line-mode)
+  :bind
+  (:map telega-chat-button-map
+        ("h" . nil)
+        ("<tab>" . telega-chat-button-toggle-view)
+        ("SPC" . nil))
+  )
+
+;; gpt
+(use-package! gptel
+  :config
+  (with-eval-after-load 'gptel
+    (setq gptel-directives
+          (mapcar
+           (lambda (entry)
+             (cons (car entry)
+                   (concat (cdr entry)
+                           "\n\nОтвечай всегда на Русском языке.")))
+           gptel-directives)))
+  (setopt gptel-backend
+         (gptel-make-openai "OpenRouter"
+           :host "openrouter.ai"
+           :endpoint "/api/v1/chat/completions"
+           :stream t
+           :key (lambda () (getenv "OPENROUTER_API_KEY"))
+           :models '(
+                     x-ai/grok-code-fast-1
+                     x-ai/grok-4-fast
+                     minimax/minimax-m2.5
+                     minimax/minimax-m2.7
+                     google/gemini-3.1-flash-lite-preview
+                     openai/gpt-4o-mini
+                     qwen/qwen3-coder-next
+                     ~deepseek/deepseek-flash-latest
+                     z-ai/glm-4.7-flash
+                     )))
+  :custom
+  (gptel-model 'openai/gpt-4o-mini))
 
 ;;=======================================================
 ;;=======================================================
@@ -798,6 +836,7 @@
 ;;=======================================================
 
 ;; spell in text mode
+;; (в буферах eca-chat-mode проверка отключается обратно, см. блок use-package! eca)
 (add-hook! 'text-mode-hook
   (lambda ()
     (flyspell-mode 1)))
@@ -836,6 +875,9 @@
 
 ;;private
 (load! "~/.doom.d/env.el")
+
+;;speed fixes for eca streaming (subagent chunk batching, read-only protection)
+(load! "~/.doom.d/eca-fixes.el")
 
 ;;=======================================================
 ;;=======================================================
